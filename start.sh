@@ -1,18 +1,15 @@
+
 #!/bin/bash
 set -e
 
-# ==============================
-# HARDCODED LOGIN DETAILS
-# ==============================
+cd /app
 
-SSH_USER="Aryaan"
-SSH_PASSWORD="ARYAAN"
+SSH_USER="${SSH_USER:-Aryaan}"
 
-# ==============================
-# CREATE SSH USER
-# ==============================
-
-echo "Creating SSH user..."
+if [ -z "$SSH_PASSWORD" ]; then
+    echo "ERROR: SSH_PASSWORD Railway Variables mein set karo."
+    exit 1
+fi
 
 if ! id "$SSH_USER" >/dev/null 2>&1; then
     useradd -m -s /bin/bash "$SSH_USER"
@@ -20,46 +17,27 @@ fi
 
 echo "$SSH_USER:$SSH_PASSWORD" | chpasswd
 
-usermod -aG sudo "$SSH_USER"
-
-echo "$SSH_USER ALL=(ALL) NOPASSWD:ALL" \
-    > "/etc/sudoers.d/$SSH_USER"
-
-chmod 440 "/etc/sudoers.d/$SSH_USER"
-
-# ==============================
-# CONFIGURE SSH
-# ==============================
-
 mkdir -p /run/sshd
-mkdir -p /etc/ssh/sshd_config.d
+ssh-keygen -A
 
 cat > /etc/ssh/sshd_config.d/railway.conf <<EOF
 Port 22
 ListenAddress 0.0.0.0
 PasswordAuthentication yes
-KbdInteractiveAuthentication no
 PermitRootLogin no
-UsePAM no
-X11Forwarding no
-PrintMotd no
-ClientAliveInterval 60
-ClientAliveCountMax 3
+AllowUsers $SSH_USER
 EOF
 
-# Generate SSH host keys
-ssh-keygen -A
+echo "Starting Telegram Bot..."
 
-# Test configuration
-/usr/sbin/sshd -t
+(
+    while true; do
+        cd /app
+        /opt/venv/bin/python -u /app/HOST.py
+        echo "Bot stopped. Restarting in 5 seconds..."
+        sleep 5
+    done
+) &
 
-echo ""
-echo "======================================"
-echo " SSH SERVER READY"
-echo " User: $SSH_USER"
-echo " Internal port: 22"
-echo "======================================"
-echo ""
-
-# Keep container alive with SSH as main process
+echo "Starting SSH Server..."
 exec /usr/sbin/sshd -D -e
